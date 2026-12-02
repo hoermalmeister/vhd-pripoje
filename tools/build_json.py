@@ -7,7 +7,7 @@ from collections import OrderedDict
 
 sys.path.insert(0, os.path.dirname(__file__))
 from xlsx_reader import load_workbook, sheet_grid, norm_space
-from parse_rules import (parse_selector, parse_wait, parse_part_a, parse_part_b, parse_validity,
+from parse_rules import (_timetable_start as timetable_start, parse_selector, parse_wait, parse_part_a, parse_part_b, parse_validity,
                          slugify, clean, DAY_KEYS)
 
 SCHEMA_VERSION = "1.0"
@@ -113,19 +113,30 @@ def variant_from_sheet(name):
     return n, None, None
 
 
+def header_row(g):
+    """Řádek s nadpisem „Čekací doby pro stanici“ (obvykle 1, v některých listech posunutý); None = prázdný list."""
+    for r in sorted(g)[:8]:
+        if g[r][0].effective.strip().startswith("Čekací doby"):
+            return r
+    return None
+
+
 def build_sheet(ws, year_hint=None):
     g = sheet_grid(ws)
+    h = header_row(g) or 1
+    vrow = h + 2
     if year_hint is None:
-        m = re.search(r"JŘ\s*(\d{4})", g[3][0].effective if 3 in g else "")
+        m = re.search(r"JŘ\s*(\d{4})", g[vrow][0].effective if vrow in g else "")
         year_hint = int(m.group(1)) if m else datetime.date.today().year
     review = []
-    station_cell = g.get(2, [None])[0]
+    station_cell = g.get(h + 1, [None])[0]
     station_name = clean(station_cell.effective) if station_cell else ws.title.strip()
     base_name, variant, vm = variant_from_sheet(ws.title)
-    validity = parse_validity(g[3][0].effective if 3 in g else "")
+    validity = parse_validity(g[vrow][0].effective if vrow in g else "", year_hint)
     if vm:
         d, mth = int(vm.group(2)), int(vm.group(3))
-        iso = f"{year_hint}-{mth:02d}-{d:02d}"
+        start = timetable_start(year_hint)
+        iso = f"{year_hint - 1 if (mth == 12 and d >= start.day) else year_hint}-{mth:02d}-{d:02d}"
         if vm.group(1) == "do":
             validity["valid_to"] = iso
         else:
@@ -133,9 +144,16 @@ def build_sheet(ws, year_hint=None):
                 validity["valid_from"] = iso
     if variant in ("MIMO", "SEZ"):
         validity["season_variant"] = {"MIMO": "mimo sezónu", "SEZ": "v sezóně"}[variant]
-        if variant == "MIMO":
-            validity["periods"] = [{"from": "2025-12-14", "to": "2026-06-13"}, {"from": validity["valid_from"], "to": "2026-12-12"}]
-            validity["note"] = "List uvádí jen začátek platnosti; předpokládá se platnost i před sezónou (14. 12. 2025 – 13. 6. 2026)."
+        if variant == "MIMO" and not validity.get("periods") and validity["valid_from"]:
+            # list uvádí jen začátek platnosti po sezóně; předpokládá se platnost i od začátku JŘ do sezóny
+            start = timetable_start(year_hint)
+            end = timetable_start(year_hint + 1) - datetime.timedelta(days=1)
+            before = datetime.date.fromisoformat(validity["valid_from"]) - datetime.timedelta(days=1)
+            if before >= start:
+                # konec období před sezónou se upřesní podle listu SEZ v main() (den před začátkem sezóny)
+                validity["periods"] = [{"from": start.isoformat(), "to": before.isoformat()},
+                                       {"from": validity["valid_from"], "to": end.isoformat()}]
+                validity["assumed_before_season"] = True
 
     station = OrderedDict()
     station_id = slugify(ws.title.strip())
@@ -174,7 +192,7 @@ def build_sheet(ws, year_hint=None):
         cells = g[r]
         a = cells[0]
         t = a.effective
-        if r <= 3:
+        if r <= vrow:
             continue
         if t.startswith("Část A"):
             part = "A"; continue
@@ -323,16 +341,21 @@ def main(xlsx, outdir):
             os.remove(os.path.join(sdir, f))
     USED_MANUAL.clear()
     year = None
-    for ws in wb.worksheets[1:3]:
-        m = re.search(r"JŘ\s*(\d{4})", str(ws["A3"].value or ""))
-        if m:
-            year = int(m.group(1)); break
+    for ws in wb.worksheets[1:6]:
+        for rr in range(1, 7):
+            m = re.search(r"JŘ\s*(\d{4})", str(ws.cell(rr, 1).value or ""))
+            if m:
+                year = int(m.group(1)); break
+        if year:
+            break
     year = year or datetime.date.today().year
     index = []
     for ws in wb.worksheets:
         if ws.title.strip().lower() == "seznam":
             continue
-        st = build_sheet(ws)
+        if header_row(sheet_grid(ws, max_col=1)) is None:      # prázdný / pomocný list (např. „List5“)
+            continue
+        st = build_sheet(ws, year)
         fn = f"stations/{st['id']}.json"
         with open(os.path.join(outdir, fn), "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False, indent=2)
@@ -344,11 +367,32 @@ def main(xlsx, outdir):
     stations = OrderedDict()
     for it in index:
         stations.setdefault(it["station"], []).append(it)
+    # MIMO bez vlastního rozpisu období: platí od začátku JŘ do dne před sezónou (podle listu SEZ téže stanice)
+    for name, files in stations.items():
+        sez = [f for f in files if f["variant"] == "SEZ" and f["valid_from"]]
+        for f in files:
+            path = os.path.join(outdir, f["file"])
+            st = json.load(open(path, encoding="utf-8"))
+            if f["variant"] != "MIMO" or not st["validity"].pop("assumed_before_season", False):
+                continue
+            if sez:
+                p0 = st["validity"]["periods"][0]
+                cut = (datetime.date.fromisoformat(sez[0]["valid_from"]) - datetime.timedelta(days=1)).isoformat()
+                if p0["from"] <= cut < p0["to"]:
+                    p0["to"] = cut
+            a, b = st["validity"]["periods"][0]["from"], st["validity"]["periods"][0]["to"]
+            fa, fb = datetime.date.fromisoformat(a), datetime.date.fromisoformat(b)
+            st["validity"]["note"] = (f"List uvádí jen začátek platnosti; předpokládá se platnost i před sezónou "
+                                      f"({fa.day}. {fa.month}. {fa.year} – {fb.day}. {fb.month}. {fb.year}).")
+            f["periods"] = st["validity"]["periods"]
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(st, fh, ensure_ascii=False, indent=2)
     out = OrderedDict(
         schema_version=SCHEMA_VERSION,
         source=OrderedDict(document=f"Přípoje mezi vlaky osobní dopravy {year}", issuer="Správa železnic, státní organizace",
                            timetable=f"JŘ {year}",
-                           valid_from=min((it["valid_from"] for it in index if it["valid_from"]), default=None),
+                           valid_from=timetable_start(year).isoformat(),
+                           valid_to=(timetable_start(year + 1) - datetime.timedelta(days=1)).isoformat(),
                            source_file=os.path.basename(xlsx),
                            generated_at=datetime.datetime.now().isoformat(timespec="seconds")),
         station_count=len(stations), file_count=len(index),

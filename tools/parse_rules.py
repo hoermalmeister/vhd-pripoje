@@ -457,14 +457,66 @@ MONTHS = {"ledna": 1, "února": 2, "března": 3, "dubna": 4, "května": 5, "čer
           "srpna": 8, "září": 9, "října": 10, "listopadu": 11, "prosince": 12}
 
 
-def parse_validity(text):
+def _timetable_start(year):
+    """První den JŘ 'year': neděle po druhé sobotě v prosinci předchozího roku."""
+    import datetime as _dt
+    d = _dt.date(year - 1, 12, 1)
+    sats = [d + _dt.timedelta(days=i) for i in range(31) if (d + _dt.timedelta(days=i)).weekday() == 5]
+    return sats[1] + _dt.timedelta(days=1)
+
+
+VALID_DATE = r"(\d{1,2})\.\s*(?:(\d{1,2})\.|([a-zá-žěščřžýíéúů]+))\s*(\d{4})?"
+
+
+def _vdate(m, tt_year):
+    """Datum z textu platnosti; bez roku se doplní podle jízdního řádu (prosinec od změny JŘ = předchozí rok, jinak rok JŘ)."""
+    day = int(m.group(1))
+    month = int(m.group(2)) if m.group(2) else MONTHS.get((m.group(3) or "").lower())
+    if not month:
+        return None
+    if m.group(4):
+        year = int(m.group(4))
+    elif tt_year:
+        start = _timetable_start(tt_year)
+        year = tt_year - 1 if (month == 12 and day >= start.day) else tt_year
+    else:
+        return None
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def parse_validity(text, tt_year=None):
+    """„JŘ 2027, platí od 13. prosince do 23. dubna a od 1. září“ -> valid_from/valid_to (+ periods při více obdobích).
+    Umí měsíce slovy i číslem („13. 12. 2026“) a doplní chybějící rok podle jízdního řádu."""
+    import datetime as _dt
     t = clean(text)
     out = {"text": t, "valid_from": None, "valid_to": None}
-    m = re.search(r"od\s+(\d{1,2})\.\s*(\w+)(?:\s+(\d{4}))?", t)
-    m2 = re.search(r"do\s+(\d{1,2})\.\s*(\w+)\s+(\d{4})", t)
-    if m2:
-        out["valid_to"] = f"{int(m2.group(3)):04d}-{MONTHS[m2.group(2)]:02d}-{int(m2.group(1)):02d}"
-    if m:
-        y = m.group(3) or (m2.group(3) if m2 else None)
-        out["valid_from"] = f"{int(y):04d}-{MONTHS[m.group(2)]:02d}-{int(m.group(1)):02d}"
+    if tt_year is None:
+        m = re.search(r"JŘ\s*(\d{4})", t)
+        tt_year = int(m.group(1)) if m else None
+    body = t.split("platí", 1)[1] if "platí" in t else t
+    periods = []
+    for chunk in re.split(r"\s+a\s+(?=od\b)", body):
+        mf = re.search(r"\bod\s+" + VALID_DATE, chunk, re.I)
+        mt = re.search(r"\bdo\s+" + VALID_DATE, chunk, re.I)
+        f = _vdate(mf, tt_year) if mf else None
+        to = _vdate(mt, tt_year) if mt else None
+        if f or to:
+            periods.append({"from": f, "to": to})
+    if not periods:
+        return out
+    for p in periods:
+        if p["from"] and p["to"] and p["to"] < p["from"]:
+            p["to"] = str(int(p["to"][:4]) + 1) + p["to"][4:]
+    froms = [p["from"] for p in periods if p["from"]]
+    out["valid_from"] = min(froms) if froms else None
+    if len(periods) > 1:
+        end = (_timetable_start(tt_year + 1) - _dt.timedelta(days=1)).isoformat() if tt_year else None
+        for p in periods:
+            if p["to"] is None:
+                p["to"] = end
+        out["periods"] = periods
+        tos = [p["to"] for p in periods if p["to"]]
+        out["valid_to"] = max(tos) if tos else None
+    else:
+        out["valid_to"] = periods[0]["to"]
     return out
