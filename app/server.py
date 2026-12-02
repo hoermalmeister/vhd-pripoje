@@ -315,7 +315,13 @@ def update_handbook(force=False, url=None, upload=None, required=True):
         out = os.path.join(VAR_DIR, "handbook.new")
         shutil.rmtree(out, ignore_errors=True)
         os.makedirs(out)
-        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build_json.py"), xlsx, out], check=True)
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build_json.py"), xlsx, out],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            # do administrace pošli konec chybového výpisu, ať je vidět, na čem zpracování spadlo
+            tail = [l for l in (r.stderr or "").strip().splitlines() if l.strip()][-6:]
+            log("build_json selhal:\n" + (r.stderr or "")[-4000:])
+            raise RuntimeError("Zpracování Excelu selhalo: " + " | ".join(tail)[-700:])
         idx = json.load(open(os.path.join(out, "index.json"), encoding="utf-8"))
         if idx.get("station_count", 0) < 50:
             raise ValueError(f"Nová data mají jen {idx.get('station_count')} stanic – nepoužito.")
