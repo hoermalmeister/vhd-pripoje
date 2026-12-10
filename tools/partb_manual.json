@@ -179,12 +179,6 @@
   "plzen-hl-n:b:11": [
     {"type": "connection_rule", "effect": "connection", "days": ["saturday", "sunday_holiday"], "waiting": {"trains": [778]}, "connecting": {"trains": [7844]}}
   ],
-  "plzen-hl-n:b:13": [
-    {"type": "connection_rule", "effect": "connection",
-     "waiting": {"all": true, "operators": ["ČD"], "except": [{"all": true, "categories": ["Ex"], "from_directions": ["Praha"]}]},
-     "connecting": {"all": true, "operators": ["ARR", "GWTR"]},
-     "note": "Text v podkladu pokračuje větou 'Vlaky ČD jsou přípojem vlaků všech dopravců.', která první větě odporuje – použita první věta."}
-  ],
   "plzen-hl-n:b:14": [
     {"type": "connection_rule", "effect": "connection", "waiting": {"all": true, "categories": ["Os"], "to_directions": ["Radnice"]}, "connecting": {"all": true, "categories": ["Ex"], "from_directions": ["Praha"]}}
   ],

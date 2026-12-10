@@ -42,9 +42,10 @@ def cell_segments(cell):
     if isinstance(v, CellRichText):
         for b in v:
             if isinstance(b, TextBlock):
+                # vlastní formát úseku textu v Excelu nahrazuje formát buňky celý: chybějící přeškrtnutí
+                # znamená nepřeškrtnuto (i když je buňka jako celek přeškrtnutá), chybějící barva = černá
                 fn = b.font.rFont or f.name
-                st = b.font.strike if b.font.strike is not None else f.strike
-                segs.append(_seg(b.text, fn, st, _is_red(b.font.color)))
+                segs.append(_seg(b.text, fn, bool(b.font.strike), _is_red(b.font.color)))
             else:
                 segs.append(_seg(b, f.name, f.strike, _is_red(f.color)))
     else:
