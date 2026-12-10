@@ -7,10 +7,13 @@ OPERATORS = {
     "ČD": "ČD", "CD": "ČD", "ARR": "ARR", "AŽD": "AŽD", "DLB CZ": "DLB", "DLB": "DLB", "GWTR": "GWTR",
     "KŽC Doprava": "KŽC", "KŽC": "KŽC", "LET": "LET", "LE": "LE", "MBMR": "MBMR", "ÖBB PV AG": "ÖBB", "ÖBB": "ÖBB",
     "OÚD": "OÚD", "RCAS": "RCAS", "RJÚK": "RJÚK", "RJ": "RJ", "SZD": "SZD",
+    "ARRIVA": "ARR", "Arriva": "ARR", "Gepard Express": "GE", "Gepard Expres": "GE", "GE": "GE",
+    "LEB": "LEB", "METR": "METR",
 }
-OP_RE = r"(?:DLB CZ|KŽC Doprava|ÖBB PV AG|RJÚK|RJ|ČD|ARR|AŽD|DLB|GWTR|KŽC|LET|LE|MBMR|ÖBB|OÚD|RCAS|SZD)"
+OP_RE = r"(?:DLB CZ|KŽC Doprava|ÖBB PV AG|Gepard Express?|ARRIVA|Arriva|RJÚK|RJ|ČD|ARR|AŽD|DLB|GWTR|KŽC|LEB|LET|LE|MBMR|METR|ÖBB|OÚD|RCAS|SZD|GE)"
 
 DAY_KEYS = ["workday", "saturday", "sunday_holiday"]  # ⚒, ⑥, †
+DAY_KEYS_BY_MARK = {"⚒": "workday", "⑥": "saturday", "†": "sunday_holiday", "①": 1, "②": 2, "③": 3, "④": 4, "⑤": 5, "⑦": 7}
 
 DASH = r"[–\-−—]"
 
@@ -124,7 +127,8 @@ def _split_places(s):
 def _normalize(t):
     t = re.sub(r"RJ\s*Ú[Kk]", "RJÚK", t)
     t = re.sub(r"(\d{3,})\.(\d{3,})", r"\1, \2", t)       # 19805.19853 -> 19805, 19853
-    t = re.sub(r"\bvšchny\b", "všechny", t)
+    t = re.sub(r"\bvšchny\b|\bvšehcny\b", "všechny", t)
+    t = re.sub(r"(?<!\d)(\d{3,6})/(\d{1,2})(?!\d)", lambda m: f"{m.group(1)}, {m.group(1)[:-len(m.group(2))]}{m.group(2)}", t)
     t = re.sub(r"\bvlak\b", "vlaky", t)
     t = re.sub(r"\(\s*(mimo)\s+", "(vyjma ", t)
     t = re.sub(r"\bpouze\b|\bkategorie\b|\bna všechny směry\b", " ", t)
@@ -149,6 +153,37 @@ def parse_selector(text, column, _depth=0):
     leftovers = []
     flags = []
 
+    # přímé vozy (část C): „přímé vozy Rychnov n. K. – H. Králové hl.n. (viz Prováděcí nařízení k SŽ D7, část B)“
+    m = re.fullmatch(r"přímé vozy\s+(.+?)\s*(\(viz[^)]*\))?", work)
+    if m:
+        sel.update(through_coaches=True, relation=clean(m.group(1)), parse="full")
+        if m.group(2):
+            sel["note"] = clean(m.group(2).strip("()"))
+        return sel
+    # poznámka o dni jízdy: „24181 (jede 31.12.)“
+    def jede(m):
+        sel["note"] = clean(m.group(0).strip("()")); return " "
+    work = re.sub(r"\(\s*jede\b[^)]*\)", jede, work)
+    # den u jednoho vlaku: „800 (vyjma †)“, „800 (v †)“
+    def tday(m):
+        days = [DAY_KEYS_BY_MARK[c] for c in m.group(3) if c in DAY_KEYS_BY_MARK]
+        sel.setdefault("train_days", {})[m.group(1)] = {("except" if m.group(2).startswith("vyjma") else "only"): days}
+        return m.group(1)
+    work = re.sub(r"(\d{3,6})\s*\(\s*(vyjma|v)\s+([⚒†⑥①-⑦\s,a]+)\)", tday, work)
+    # „všechny vlaky R a Os série 184xx (vyjma 652)“ = všechny R + Os řady 184xx
+    m = re.match(r"^\s*všechn\w*\s+vlaky\s+(Ex|R|Sp|Os)\s+a\s+(Ex|R|Sp|Os)\s+série\s+(\d+x+)\s*(.*)$", work)
+    if m and _depth == 0:
+        rest_sel = parse_selector(m.group(4), column, _depth + 1) if m.group(4).strip() else {}
+        sel["any_of"] = [{"categories": [m.group(1)], "all": True}, {"categories": [m.group(2)], "patterns": [m.group(3)]}]
+        if rest_sel.get("except"):
+            sel["except"] = rest_sel["except"]
+        sel["parse"] = "full" if not rest_sel or rest_sel.get("parse") != "none" or rest_sel.get("except") else "partial"
+        return sel
+    # cíl jízdy: „všechny vlaky Os končící na zast. Plzeň-Jižní Předměstí“
+    def konci(m):
+        sel["destination_station"] = clean(m.group(1)); return " "
+    work = re.sub(r"\bkončící\s+(?:na|v)\s+(?:zast\.|zastávce|ŽST|stanici)?\s*([A-ZČŘŠŽÚ][^,()]*)", konci, work)
+
     # příznaky
     if re.search(r"\(\s*NAD\s*\)", work):
         sel["replacement_bus"] = True; work = re.sub(r"\(\s*NAD\s*\)", " ", work)
@@ -169,8 +204,10 @@ def parse_selector(text, column, _depth=0):
             body = clean(re.sub(r"níže uvedených?", " ", body))
             if not body:
                 return " "
-        sub = parse_selector(body, column, _depth + 1)
-        (includes if kind.startswith("včetně") else excepts).append(sub)
+        parts = [clean(x) for x in re.split(r",\s*(?=vlak)", body)] if re.search(r",\s*vlak", body) else [body]
+        for part in parts:
+            sub = parse_selector(part, column, _depth + 1)
+            (includes if kind.startswith("včetně") else excepts).append(sub)
         return " "
     work = re.sub(r",?\s*\(?\s*(vyjma|vyma|kromě|včetně)\s+([^()]*)\)?", exc, work, flags=re.I)
 
@@ -251,11 +288,20 @@ def parse_selector(text, column, _depth=0):
     if lo:
         leftovers.append(lo)
     if sel.get("all") and (trains or ranges or patterns) and _depth == 0 and not re.match(r"^\s*(?:liché|sudé)", raw):
-        leftovers.append("kombinace 'všechny' a výčtu čísel – ověřit význam")
+        if (ranges or patterns) and not trains:
+            sel.pop("all", None)                    # „všechny vlaky Os série 59xx“ = vlaky Os té řady
+        elif trains and not ranges and not patterns and cats and re.search(
+                r"všechn\w*\s+(?:vlaky\s+)?(?:(?:Ex|R|Sp|Os)\s*(?:,|a)\s*)*(?:Ex|R|Sp|Os)\s+a\s+\d", raw):
+            # „všechny vlaky Sp a 9331“ = všechny Sp a navíc vlak 9331
+            one = {k: sel.pop(k) for k in ("categories", "operators", "lines", "from_directions", "to_directions") if k in sel}
+            sel.pop("all", None)
+            sel["any_of"] = [dict(one, all=True), {"trains": sel.pop("trains")}]
+        else:
+            leftovers.append("kombinace 'všechny' a výčtu čísel – ověřit význam")
     sub_partial = any(s.get("parse") != "full" for s in excepts + includes)
     if leftovers:
         sel["unparsed"] = "; ".join(leftovers)
-    has_any = any(k in sel for k in ("trains", "ranges", "patterns", "all"))
+    has_any = any(k in sel for k in ("trains", "ranges", "patterns", "all", "any_of"))
     if not has_any and sel.get("except_listed_below"):
         sel["all"] = True; has_any = True
     sel["parse"] = "full" if has_any and not leftovers and not sub_partial else ("partial" if has_any else "none")
@@ -333,9 +379,58 @@ PAIR_RE = re.compile(r"((?:Ex|R|Sp|Os)\s*\d+(?:\s*\+\s*(?:Ex|R|Sp|Os)?\s*\d+)?)(
 
 def _train_ref(s):
     out = []
-    for m in re.finditer(r"(Ex|R|Sp|Os)?\s*(\d+)", s):
-        out.append({"category": m.group(1), "number": int(m.group(2))})
+    for m in re.finditer(r"(?:(EC|IC|Ex|R|Sp|Os)\s*(\d{2,6})|(?<![\d/])(\d{3,6}))(?:/(\d{1,2}))?(?!\d)", s):
+        cat, num, suf = m.group(1), m.group(2) or m.group(3), m.group(4)
+        out.append({"category": cat, "number": int(num)})
+        if suf:
+            out.append({"category": cat, "number": int(num[:-len(suf)] + suf)})
     return out
+
+
+DAY_MARK = {"⚒": "workday", "⑥": "saturday", "†": "sunday_holiday", "①": 1, "②": 2, "③": 3, "④": 4, "⑤": 5, "⑦": 7}
+
+
+def _days(s):
+    """„⑥ a †“ -> ["saturday", "sunday_holiday"]"""
+    return [DAY_MARK[c] for c in s if c in DAY_MARK] or None
+
+
+TRAIN_TOK = r"(?:(?:EC|IC|Ex|R|Sp|Os)\s*\d{2,6}|\(?\d{3,6}\)?)(?:/\d{1,2})?"
+TRAIN_GRP = r"(?:\(\s*\d{3,6}\s*\)\s*)?" + TRAIN_TOK + r"(?:\s*\([^)]*\))?(?:\s*\+\s*" + TRAIN_TOK + r"(?:\s*\([^)]*\))?)*"
+
+
+def parse_pairs(body):
+    """„Os 2746 a R 813 v ⑥ a †, Os 4221 a Os 14526 v ⑤“ / „R 726 na R 655“ / „Os 3909 a Sp 2021, Sp 2029“ -> dvojice.
+    Vrací (pairs, nerozpoznaný zbytek)."""
+    pairs, rest = [], []
+    body = clean(re.sub(r"\.\s*$", "", body))
+    segs = []
+    for seg in re.split(r",\s*(?![^()]*\))", body):
+        seg = clean(seg)
+        toks = re.split(r"\s+(?:a|na)\s+", seg)
+        # „Ex 547 a Sp 3382 a Ex 517 a Os 3324“ – víc dvojic bez čárky
+        if len(toks) >= 4 and len(toks) % 2 == 0 and all(re.fullmatch(TRAIN_GRP, t) for t in toks):
+            segs += [f"{toks[i]} a {toks[i + 1]}" for i in range(0, len(toks), 2)]
+        else:
+            segs.append(seg)
+    for seg in segs:
+        if not seg:
+            continue
+        m = re.fullmatch(r"(" + TRAIN_GRP + r")\s+(?:a|na)\s+(" + TRAIN_GRP + r")(?:\s+v\s+([⚒†①-⑦](?:\s*(?:a|,)\s*[⚒†①-⑦])*))?", seg)
+        if m:
+            p = {"trains_a": _train_ref(m.group(1)), "trains_b": _train_ref(m.group(2))}
+            if m.group(3):
+                p["days"] = _days(m.group(3))
+            pairs.append(p)
+            continue
+        m = re.fullmatch(r"(" + TRAIN_GRP + r")(?:\s+v\s+([⚒†①-⑦](?:\s*(?:a|,)\s*[⚒†①-⑦])*))?", seg)
+        if m and pairs:          # „Os 3909 a Sp 2021, Sp 2029“ – další vlak k předchozí dvojici
+            pairs[-1]["trains_b"] += _train_ref(m.group(1))
+            if m.group(2):
+                pairs[-1]["days"] = _days(m.group(2))
+            continue
+        rest.append(seg)
+    return pairs, "; ".join(rest)
 
 
 def _parse_part_b_sentence(t):
@@ -360,27 +455,24 @@ def _parse_part_b_sentence(t):
                 "meaning": "Je-li plánovaný interval mezi příjezdem přípojného a odjezdem návazného vlaku kratší, nejde o přípoj."}
     # dvojice vlaků
     m = re.match(r"(Vlaky považované za přípoj|Přípojnými vlaky|Přípojné vlaky(?: opačného směru| stejného směru)?(?: s (?:mimořádnou )?přestupní dobou (\d+(?:,\d+)?) minut[auy]?)?(?: opačného směru)?)(?: jsou)?:?\s*(.*)$", t)
-    if m and PAIR_RE.search(m.group(3) or ""):
+    if m and re.search(r"\d{2,6}\s*(?:\([^)]*\))?\s+(?:a|na)\s+(?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\(?\d{2,6}", m.group(3) or ""):
         head = m.group(1).lower()
         kind = "considered_connection"
         if "opačného" in head:
             kind = "opposite_direction_connection"
         elif "stejného" in head:
             kind = "same_direction_connection"
-        pairs = []
         body = m.group(3)
-        for pm in PAIR_RE.finditer(body):
-            pairs.append({"trains_a": _train_ref(pm.group(1)), "trains_b": _train_ref(pm.group(3)),
-                          **({"note_a": pm.group(2)} if pm.group(2) else {}),
-                          **({"note_b": pm.group(4)} if pm.group(4) else {})})
-        rest = clean(PAIR_RE.sub(" ", body))
-        rest = clean(re.sub(r"[,.;]|\ba\b", " ", rest))
+        tm = m.group(2)
+        mt = re.search(r"\s*s (?:mimořádnou )?přestupní dobou (\d+(?:,\d+)?) minut[auy]?", body)
+        if mt:
+            tm = tm or mt.group(1)
+            body = body[:mt.start()] + body[mt.end():]
+        pairs, rest = parse_pairs(body)
         r = {"type": "connection_pairs", "kind": kind, "pairs": pairs,
              "note": "Dvojice jsou uvedeny bez určení, který vlak čeká – platí pro přestup mezi uvedenými vlaky."}
-        tm = m.group(2) or (re.search(r"s přestupní dobou (\d+(?:,\d+)?) minut", t).group(1) if re.search(r"s přestupní dobou (\d+(?:,\d+)?) minut", t) else None)
         if tm:
             r["transfer_minutes"] = float(tm.replace(",", ".")) if "," in tm else int(tm)
-            rest = clean(re.sub(r"s přestupní dobou \d+(?:,\d+)? minut[auy]?", " ", rest))
         if rest:
             r["unparsed"] = rest
             r["parse"] = "partial"
@@ -417,6 +509,73 @@ def _parse_part_b_sentence(t):
                 "waiting_lines": [x for x in (m.group(1), m.group(3)) if x],
                 "connecting_operators": "all" if m.group(4).startswith("všech") else [OPERATORS[m.group(4)]],
                 "reciprocal": False, "exclusive": False}
+    return _parse_part_b_more(t)
+
+
+def _parse_part_b_more(t):
+    """Další formulace části B (pomůcka JŘ 2027)."""
+    ops2 = r"((?:" + OP_RE + r")(?:(?:,\s*| a )(?:" + OP_RE + r"))*)"
+    # „Vlaky ČD nejsou přípojem od vlaků ostatních dopravců / dopravce LE / RJ a LE.“ – totéž jako čl. 2f
+    m = re.fullmatch(r"Vlaky (?:dopravce )?" + ops2 + r"(?: linky \S+(?: \(vlaky \d+xx\))?)? nejsou přípoj(?:em|né|nými) (?:od )?vlaků (?:ostatních dopravců|(?:dopravc[eů] )?" + ops2 + r")(?:,? vyjma vlaků dopravce (?:" + OP_RE + r") uvedených v části C)?\.?", t)
+    if m:
+        return {"type": "info", "topic": "operators", "note": "Vlaky různých dopravců nejsou přípojem – odpovídá článku 2f.",
+                "waiting_operators": _op_list(m.group(1)), **({"connecting_operators": _op_list(m.group(2))} if m.group(2) else {})}
+    # „Vlaky dopravců ARRIVA a ČD jsou vzájemně přípojné.“
+    m = re.fullmatch(r"Vlaky dopravců " + ops2 + r" jsou vzájemně přípojné\.?", t)
+    if m:
+        ops = list(dict.fromkeys(_op_list(m.group(1))))
+        return {"type": "operator_connection", "waiting_operators": ops, "connecting_operators": ops,
+                "reciprocal": True, "exclusive": False}
+    # „Vlaky RJ linky R8 Brno hl.n. - Bohumín jsou přípojem vlaků dopravce ČD, nejsou přípojem vlaků ostatních dopravců.“
+    # „Vlaky linky R23 dopravce RJ jsou přípojem (vlaků) pouze (od vlaků) dopravce Arriva / dopravců ČD a RJ.“
+    m = re.fullmatch(r"Vlaky (?:linky (R\d+) )?(?:dopravce )?(" + OP_RE + r")(?: linky (R\d+)[^,]*?)? jsou přípojem (?:pouze )?(?:od )?vlaků (?:pouze )?(?:dopravc[eů] )?" + ops2
+                     + r"(,? nejsou přípojem (?:od )?vlaků ostatních dopravců)?\.?", t)
+    if m:
+        return {"type": "operator_connection", "waiting_operators": [OPERATORS[m.group(2)]],
+                "waiting_lines": [x for x in (m.group(1), m.group(3)) if x], "connecting_operators": _op_list(m.group(4)),
+                "reciprocal": False, "exclusive": True}
+    # „Vlaky ČD jsou přípojem od vlaků dopravce GWTR opačně, nejsou …“ (chybí „a“)
+    m = re.fullmatch(r"Vlaky (" + OP_RE + r") jsou přípojem od vlaků dopravce " + ops2 + r" opačně,? nejsou přípojem vlaků ostatních dopravců\.?", t)
+    if m:
+        return {"type": "operator_connection", "waiting_operators": [OPERATORS[m.group(1)]], "connecting_operators": _op_list(m.group(2)),
+                "reciprocal": True, "exclusive": True}
+    # „Vlaky ČD nejsou přípojem od vlaků R 1278 a R 1279.“
+    m = re.fullmatch(r"Vlaky (" + OP_RE + r") nejsou přípojem od vlaků ((?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\d{3,6}(?:(?:,\s*| a )(?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\d{3,6})*)\.?", t)
+    if m:
+        return {"type": "connection_rule", "effect": "no_connection", "waiting": {"all": True, "operators": [OPERATORS[m.group(1)]]},
+                "connecting": {"trains": [x["number"] for x in _train_ref(m.group(2))]}}
+    # „(Odchylně od výše uvedeného|Dále) není přípoj mezi vlaky Ex 515 a Os 7448.“
+    m = re.fullmatch(r"(?:Odchylně od výše uvedeného|Dále)?\s*není přípoj mezi vlaky:?\s*(.+?)\.?", t)
+    if m:
+        pairs, rest = parse_pairs(m.group(1))
+        if pairs and not rest:
+            return {"type": "rule_set", "rules": [{"type": "connection_rule", "effect": "no_connection", "unordered": True,
+                                                   "waiting": {"trains": [x["number"] for x in p["trains_a"]]},
+                                                   "connecting": {"trains": [x["number"] for x in p["trains_b"]]}} for p in pairs]}
+    # „Vlak Ex 567 je přípojný od vlaku R 624 a od vlaku Os 7501.“ / „Vlak Sp 1700 je přípojný od vlaku Os 7842 v ⚒.“
+    # „Vlak R 950 je přípojem od vlaku Os 15640.“ / „Vlak 9362 je přípojem od vlaku 5962. …“
+    m = re.match(r"Vlak ((?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\d{3,6}) je (?:přípojný|přípojem) od vlaku ((?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\d{3,6}(?: a od vlaku (?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\d{3,6})*)(?:\s+v\s+([⚒†①-⑦](?:\s*(?:a|,)\s*[⚒†①-⑦])*))?\.?\s*(.*)$", t)
+    if m:
+        r = {"type": "connection_rule", "effect": "connection", "waiting": {"trains": [x["number"] for x in _train_ref(m.group(1))]},
+             "connecting": {"trains": [x["number"] for x in _train_ref(m.group(2))]}}
+        if m.group(3):
+            r["days"] = _days(m.group(3))
+        if m.group(4):
+            r["note"] = clean(m.group(4))
+        return r
+    # „Vlak 9714 se považuje za přípojný vlak k vlaku 1348.“
+    m = re.fullmatch(r"Vlak ((?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\d{3,6}) se považuje za přípojný vlak k vlaku ((?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\d{3,6})\.?", t)
+    if m:
+        return {"type": "connection_rule", "effect": "connection", "unordered": True,
+                "waiting": {"trains": [x["number"] for x in _train_ref(m.group(2))]},
+                "connecting": {"trains": [x["number"] for x in _train_ref(m.group(1))]}}
+    # NAD
+    if re.search(r"\bNAD\b|náhradní autobusov", t):
+        return {"type": "info", "topic": "NAD", "note": "Přestupní doba na náhradní autobusovou dopravu – NAD z jízdního řádu nevyhodnocujeme."}
+    # „Vlaky ČD linky S3 … a RJ linky S32 … na sebe navzájem nečekají. Přípoje se vytvoří ve stanici Všetaty.“
+    m = re.match(r"Vlaky (" + OP_RE + r")\b.*? a (" + OP_RE + r")\b.*? na sebe (?:navzájem )?nečekají", t)
+    if m:
+        return {"type": "info", "topic": "operators", "note": "Vlaky různých dopravců na sebe nečekají – odpovídá článku 2f."}
     return {"type": "text", "parse": "none"}
 
 
@@ -443,11 +602,15 @@ def parse_part_a(text):
     if re.fullmatch(r"(?:Jinak )?Platí základní přestupní doby\.?", t, re.I):
         return {"type": "default_transfer_times"}
     mins = [int(x) for x in re.findall(r"(\d+)\s*minut", t)]
-    if len(mins) == 1:
+    if len(mins) == 1 and not re.search(r"\bNAD\b|náhradní autobusov", t):
         desc = clean(re.sub(r"\s*[–\-:]?\s*(je\s+)?(přestupní doba\s+)?(je\s+)?\d+\s*minut[ay]?\.?\s*$", "", t))
         if desc.lower() in ("základní", "", "jinak"):
             desc = "základní přestupní doba ve stanici"
         return {"type": "transfer_time", "minutes": mins[0], "applies_to": desc}
+    if re.search(r"\bNAD\b|náhradní autobusov", t):
+        return {"type": "info", "topic": "NAD", "note": "Přestupní doby na náhradní autobusovou dopravu – NAD z jízdního řádu nevyhodnocujeme."}
+    if re.search(r"nástupiš|nást\.|kolej", t, re.I) and (re.search(r"\d+\s*min", t) or re.search(r"článku 9", t)):
+        return {"type": "info", "topic": "platform_transfer", "note": "Přestupní doby podle nástupišť / kolejí – nástupiště z jízdního řádu zatím nevyhodnocujeme."}
     return {"type": "text", "parse": "none"}
 
 

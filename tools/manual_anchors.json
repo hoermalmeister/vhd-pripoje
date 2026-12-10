@@ -146,6 +146,20 @@
   "veseli-nad-luznici:37:connecting_train": {
    "field": "connecting_train",
    "text": "vlaky R Praha – České Velenice – (Wien)"
+  },
+  "kolin:b:12@2027": "Vlaky ČD jsou přípojem od vlaků dopravce ARR, RJ pouze linek R9 (1400 – 1438) a R23 (1300 – 1315), nejsou přípojem vlaků ostatních dopravců.",
+  "nymburk-hl-n:b:10@2027": "Vlaky Os ČD ve směru Jičín jsou přípojem od vlaků R dopravce ARR ze směru Mladá Boleslav hl. n.",
+  "ostrava-hl-n:b:11@2027": "Mezi vlaky není přípoj, je-li mezi příjezdem vlaků z trati 001 nebo 271 a odjezdem vlaků na tratě 321 a 323 a opačně interval kratší než 7 minut, v ostatních případech kratší než 4 minut.",
+  "praha-hl-n:b:10@2027": "Vlaky ČD jsou přípojem od vlaků dopravce ARR, KŽC, RJ pouze linky R9 (1400 – 1438) a LE pouze linky Ex36 (350 – 363), nejsou přípojem vlaků ostatních dopravců.",
+  "usti-nad-labem-hl-n:b:11@2027": "Vlaky považované za přípoj: R 600 a Os 6968, Os 6901 a 6873 (RJ), Os (28027) 5275 a Os 6925",
+  "zelezna-ruda-alzbetin:b:9@2027": "Vlaky ČD jsou přípojem od přijíždějících pravidelných vlaků ze sousední infrastruktury DB.",
+  "moravske-branice:30:connecting_train@2027": {
+   "field": "connecting_train",
+   "text": ""
+  },
+  "olbramovice:30:connecting_train@2027": {
+   "field": "connecting_train",
+   "text": "***"
   }
  }
 }

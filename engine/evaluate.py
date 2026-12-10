@@ -277,13 +277,25 @@ class Engine:
             return False
         if "any_of" in sel:
             res = [self.match_selector(s, train, station, role, date, trace) for s in sel["any_of"]]
-            return True if True in res else (None if None in res else False)
+            r = True if True in res else (None if None in res else False)
+            if r is True:
+                for ex in sel.get("except", []):
+                    if self.match_selector(ex, train, station, role, date, trace) is True:
+                        return False
+            return r
         for inc in sel.get("include", []):
             if self.match_selector(inc, train, station, role, date, trace) is True:
                 return True
         has_numbers = any(k in sel for k in ("trains", "ranges", "patterns"))
         if has_numbers and not self._num_match(sel, train.number):
             return False
+        td = (sel.get("train_days") or {}).get(str(base_number(train.number)))
+        if td:
+            dtp, wd = self.day_type(date), date.isoweekday()
+            if "only" in td and dtp not in td["only"] and wd not in td["only"]:
+                return False
+            if "except" in td and (dtp in td["except"] or wd in td["except"]):
+                return False
         if getattr(train, "stub", False):
             # vlak bez údajů z jízdního řádu: rozhoduje jen číslo; ostatní podmínky nelze ověřit
             filters = [k for k in ("categories", "operators", "lines", "from_directions", "to_directions", "destination_station", "relation", "tracks") if k in sel]
@@ -737,6 +749,14 @@ class Engine:
         for b in partb:
             if b.get("type") == "connection_pairs":
                 for p in b["pairs"]:
+                    if p.get("days"):
+                        _dt = (out.get("day_type") or {}).get("key")
+                        try:
+                            _wd = dt.date.fromisoformat(str((out.get("input") or {}).get("date"))).isoweekday()
+                        except ValueError:
+                            _wd = None
+                        if _dt not in p["days"] and _wd not in p["days"]:
+                            continue
                     a = {x["number"] for x in p["trains_a"]}; bb = {x["number"] for x in p["trains_b"]}
                     nums = {base_number(conn.number), base_number(wait.number)}
                     if nums <= (a | bb) and nums & a and nums & bb:

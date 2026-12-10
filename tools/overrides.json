@@ -1,5 +1,5 @@
 {
-  "_readme": "Ruční opravy selektorů, které automatický parser nerozpozná. Klíč: '<id stanice>:<řádek v Excelu>:<pole>'. Hodnota nahradí strukturu selektoru (text zůstává z podkladu). Pole '_rule' upravuje celý řádek.",
+  "_readme": "Ruční opravy selektorů, které automatický parser nerozpozná. Klíč: '<id stanice>:<řádek v Excelu>:<pole>'. Hodnota nahradí strukturu selektoru (text zůstává z podkladu). Pole '_rule' upravuje celý řádek. Přípona '@<rok>' u klíče (např. 'praha-hl-n:b:10@2027') = oprava pro pomůcku daného jízdního řádu; klíče bez přípony vznikly pro JŘ 2026 a použijí se i později, pokud se text v Excelu nezmění.",
   "brno-kralovo-pole:19:_rule": {"status": "inactive", "note": "V podkladu je místo přípojného vlaku uvedeno 'toho času do 19.1.2025 jsou vlaky odřeknuty (NAD Brno-Přerov)' a čekací doby jsou prázdné – informativní řádek, neuplatňuje se."},
   "brno-kralovo-pole:19:connecting_train": {"none": true},
   "cesky-tesin:37:connecting_train": {"all": true, "except": [{"all": true, "from_directions": ["Třinec"]}, {"all": true, "categories": ["Ex", "R"], "from_directions": ["Bohumín", "Ostrava"]}]},
@@ -18,5 +18,7 @@
   "plzen-jizni-predmesti:21:waiting_train": {"categories": ["Os"], "ranges": [{"from": 8950, "to": 8962, "parity": null}], "except": [{"trains": [8952]}], "note": "Plzeňské linky"},
   "starkoc:17:connecting_train": {"through_coaches": true, "relation": "Broumov – Hradec Králové", "note": "Přímé vozy – viz Prováděcí nařízení k SŽDC D7, část B."},
   "tabor:18:waiting_train": {"any_of": [{"all": true, "categories": ["Ex"], "except": [{"trains": [330]}]}, {"trains": [732]}]},
-  "veseli-nad-luznici:37:connecting_train": {"all": true, "categories": ["R"], "relation": "Praha – České Velenice – (Wien)"}
+  "veseli-nad-luznici:37:connecting_train": {"all": true, "categories": ["R"], "relation": "Praha – České Velenice – (Wien)"},
+  "moravske-branice:30:connecting_train@2027": {"all": true, "from_directions": ["Brno"], "note": "V podkladu prázdné – doplněno podle sousedních řádků (přechod vozů od Brna)."},
+  "olbramovice:30:connecting_train@2027": {"categories": ["Os"], "patterns": ["261xx"], "note": "Podle poznámky ***: když R ve směru Tábor nestihne čekací dobu, vytvořte mimořádně čekáním přípoj od Os 261xx."}
 }

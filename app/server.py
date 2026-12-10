@@ -894,8 +894,22 @@ class Handler(BaseHTTPRequestHandler):
                                         "handbook_targets": [{"key": k, "url": u, "required": r} for k, u, r in handbook_targets()],
                                         "sources": {k: v for k, v in settings().items() if k.endswith("_url")}})
             if u.path == "/api/review":
-                with open(os.path.join(data_dir(), "review.json"), "rb") as f:
-                    return self._send(200, f.read())
+                # ?timetable=2027 – položky k revizi konkrétní pomůcky; bez parametru všechny načtené pomůcky
+                want = re.sub(r"\D", "", q.get("timetable", ""))
+                dirs = State.engine.handbooks() if State.engine is not None else [{"data_dir": data_dir()}]
+                out = {"handbooks": []}
+                for h in dirs:
+                    tt = h.get("timetable") or ""
+                    if want and want not in tt:
+                        continue
+                    try:
+                        rv = json.load(open(os.path.join(h["data_dir"], "review.json"), encoding="utf-8"))
+                    except OSError:
+                        continue
+                    rv["timetable"] = tt
+                    out["handbooks"].append(rv)
+                out["count"] = sum(r.get("count", 0) for r in out["handbooks"])
+                return self._send(200, out)
             if not u.path.startswith("/api/"):
                 return self._send(404, {"error": "Nenalezeno"})
             if State.engine is None:

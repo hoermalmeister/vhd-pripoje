@@ -1,5 +1,5 @@
 {
-  "_readme": "Ruční převod textů částí A/B, které automatický parser nerozpozná. Klíč '<id stanice>:<část a|b>:<řádek v Excelu>'. Hodnota = seznam pravidel. Typy: connection_rule (effect connection | no_connection), operator_basic_wait, min_interval, info. Selektory mají stejný tvar jako v části C (operators, categories, lines, trains, from_directions, to_directions, any_of, not, except). 'unordered' = dvojice platí v libovolném pořadí (bez určení, kdo čeká); 'reciprocal' = platí i s prohozenými rolemi; 'days' = workday/saturday/sunday_holiday nebo čísla dnů 1–7; 'interval_below' = pravidlo platí jen při plánovaném intervalu kratším než N min; 'min_interval' = přípoj jen při intervalu alespoň N min; 'approx' = čísla tratí převedena na směry.",
+  "_readme": "Ruční převod textů částí A/B, které automatický parser nerozpozná. Klíč '<id stanice>:<část a|b>:<řádek v Excelu>'. Hodnota = seznam pravidel. Typy: connection_rule (effect connection | no_connection), operator_basic_wait, min_interval, info. Selektory mají stejný tvar jako v části C (operators, categories, lines, trains, from_directions, to_directions, any_of, not, except). 'unordered' = dvojice platí v libovolném pořadí (bez určení, kdo čeká); 'reciprocal' = platí i s prohozenými rolemi; 'days' = workday/saturday/sunday_holiday nebo čísla dnů 1–7; 'interval_below' = pravidlo platí jen při plánovaném intervalu kratším než N min; 'min_interval' = přípoj jen při intervalu alespoň N min; 'approx' = čísla tratí převedena na směry. Přípona '@<rok>' u klíče (např. 'praha-hl-n:b:10@2027') = oprava pro pomůcku daného jízdního řádu; klíče bez přípony vznikly pro JŘ 2026 a použijí se i později, pokud se text v Excelu nezmění.",
 
   "beroun:b:13": [
     {"type": "connection_rule", "effect": "no_connection", "waiting": {"all": true, "to_directions": ["Řevnice"]}, "connecting": {"all": true, "from_directions": ["Nučice"]}}
@@ -270,5 +270,26 @@
   "zelezna-ruda-alzbetin:b:9": [
     {"type": "connection_rule", "effect": "connection", "approx": true, "waiting": {"all": true, "operators": ["ČD"]}, "connecting": {"all": true, "operators": ["DLB"]},
      "note": "Pravidelné vlaky ze sousední infrastruktury DB (Bayerisch Eisenstein) provozuje Die Länderbahn GmbH – v datech jako DLB."}
+  ],
+
+  "kolin:b:12@2027": [
+    {"type": "operator_connection", "waiting_operators": ["ČD"], "connecting_operators": ["ARR", "RJ"], "connecting_lines": ["R9", "R23"], "reciprocal": false, "exclusive": true, "note": "Omezení na linky R9 (1400–1438) a R23 (1300–1315) se vztahuje k dopravci RJ."}
+  ],
+  "nymburk-hl-n:b:10@2027": [
+    {"type": "connection_rule", "effect": "connection", "waiting": {"all": true, "categories": ["Os"], "operators": ["ČD"], "to_directions": ["Jičín"]}, "connecting": {"all": true, "categories": ["R"], "operators": ["ARR"], "from_directions": ["Mladá Boleslav"]}}
+  ],
+  "ostrava-hl-n:b:11@2027": [
+    {"type": "connection_rule", "effect": "no_connection", "interval_below": 7, "approx": true, "note": "Tratě 001/271 = od Ostravy-Svinova a Bohumína; 321/323 = směr Havířov / Frýdek-Místek.", "waiting": {"all": true, "to_directions": ["Havířov", "Frýdek-Místek"]}, "connecting": {"all": true, "from_directions": ["Ostrava-Svinov", "Bohumín"]}},
+    {"type": "connection_rule", "effect": "no_connection", "interval_below": 7, "approx": true, "note": "Opačně: od tratí 321/323 na tratě 001/271.", "waiting": {"all": true, "to_directions": ["Ostrava-Svinov", "Bohumín"]}, "connecting": {"all": true, "from_directions": ["Havířov", "Frýdek-Místek"]}},
+    {"type": "min_interval", "minutes": 4}
+  ],
+  "praha-hl-n:b:10@2027": [
+    {"type": "connection_rule", "effect": "connection", "waiting": {"all": true, "operators": ["ČD"]}, "connecting": {"any_of": [{"all": true, "operators": ["ARR"]}, {"all": true, "operators": ["KŽC"]}, {"all": true, "operators": ["RJ"], "lines": ["R9"]}, {"all": true, "operators": ["LE"], "lines": ["Ex36"]}]}, "note": "RJ pouze linka R9 (1400–1438), LE pouze linka Ex36 (350–363)."}
+  ],
+  "usti-nad-labem-hl-n:b:11@2027": [
+    {"type": "connection_pairs", "kind": "considered_connection", "pairs": [{"trains_a": [{"category": "R", "number": 600}], "trains_b": [{"category": "Os", "number": 6968}]}, {"trains_a": [{"category": "Os", "number": 6901}], "trains_b": [{"category": "Os", "number": 6873}], "note_b": "RJ"}, {"trains_a": [{"category": "Os", "number": 5275}, {"category": "Os", "number": 28027}], "trains_b": [{"category": "Os", "number": 6925}]}], "note": "Dvojice jsou uvedeny bez určení, který vlak čeká – platí pro přestup mezi uvedenými vlaky. Os 5275 jede i pod číslem 28027."}
+  ],
+  "zelezna-ruda-alzbetin:b:9@2027": [
+    {"type": "connection_rule", "effect": "connection", "approx": true, "waiting": {"all": true, "operators": ["ČD"]}, "connecting": {"all": true, "operators": ["DLB"]}, "note": "Pravidelné vlaky ze sousední infrastruktury DB (Bayerisch Eisenstein) provozuje Die Länderbahn GmbH – v datech jako DLB."}
   ]
 }

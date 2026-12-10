@@ -18,6 +18,20 @@ try:
 except Exception:
     ANCHORS = {}
 USED_MANUAL = set()
+BUILD_YEAR = None          # rok jízdního řádu právě zpracovávané pomůcky
+BASE_YEAR = 2026           # ruční opravy bez přípony „@rok“ vznikly pro pomůcku JŘ 2026
+
+
+def _key_year(k):
+    """„praha-hl-n:b:10@2027“ -> ("praha-hl-n:b:10", 2027); klíč bez přípony patří k JŘ 2026,
+    ale použije se i v dalších letech, pokud se text v Excelu nezměnil."""
+    base, _, y = k.partition("@")
+    return base, (int(y) if y else BASE_YEAR)
+
+
+def _key_applies(k):
+    base, y = _key_year(k)
+    return y == BASE_YEAR or BUILD_YEAR is None or y == BUILD_YEAR
 
 
 def _norm_txt(t):
@@ -27,10 +41,12 @@ def _norm_txt(t):
 def find_manual_partab(station_id, part, row, text):
     """Ruční převod textu části A/B: podle textu (kotvy), jinak podle čísla řádku."""
     key = f"{station_id}:{part}:{row}"
-    cands = [k for k in PARTB_MANUAL if k.startswith(f"{station_id}:{part}:") and isinstance(ANCHORS.get(k), str)
+    cands = [k for k in PARTB_MANUAL if k.startswith(f"{station_id}:{part}:") and _key_applies(k) and isinstance(ANCHORS.get(k), str)
              and _norm_txt(ANCHORS[k]) == _norm_txt(text)]
     if cands:
-        k = key if key in cands else cands[0]
+        # přednost má oprava pro právě zpracovávaný rok, pak ta se stejným číslem řádku
+        cands.sort(key=lambda k: (_key_year(k)[1] != BUILD_YEAR, _key_year(k)[0] != key))
+        k = cands[0]
         USED_MANUAL.add(k)
         return PARTB_MANUAL[k]
     if key in PARTB_MANUAL and key not in ANCHORS:
@@ -45,14 +61,16 @@ def _override_key(station_id, rule, field):
     want = rule["connecting_train" if field == "_rule" else field]["text"]
     cands = []
     for k in OVERRIDES:
-        if not k.startswith(station_id + ":") or not k.endswith(":" + field):
+        base = _key_year(k)[0]
+        if not base.startswith(station_id + ":") or not base.endswith(":" + field) or not _key_applies(k):
             continue
         a = ANCHORS.get(k)
         if isinstance(a, dict) and _norm_txt(a["text"]) == _norm_txt(rule[a["field"]]["text"]):
             cands.append(k)
     exact = f"{station_id}:{r}:{field}"
     if cands:
-        return exact if exact in cands else cands[0]
+        cands.sort(key=lambda k: (_key_year(k)[1] != BUILD_YEAR, _key_year(k)[0] != exact))
+        return cands[0]
     if exact in OVERRIDES and exact not in ANCHORS:
         return exact
     return None
@@ -349,6 +367,8 @@ def main(xlsx, outdir):
         if year:
             break
     year = year or datetime.date.today().year
+    global BUILD_YEAR
+    BUILD_YEAR = year
     index = []
     for ws in wb.worksheets:
         if ws.title.strip().lower() == "seznam":
@@ -409,8 +429,10 @@ def main(xlsx, outdir):
     for k in list(PARTB_MANUAL) + list(OVERRIDES):
         if k.startswith("_") or k in USED_MANUAL:
             continue
+        if _key_year(k)[1] != BUILD_YEAR:
+            continue           # oprava pro jiný rok – v této pomůcce se neočekává
         a = ANCHORS.get(k)
-        review.append(OrderedDict(station=k.split(":")[0], file=None, where=k,
+        review.append(OrderedDict(station=_key_year(k)[0].split(":")[0], file=None, where=k,
                                   issue="Ruční oprava nebyla použita – původní text v nové verzi Excelu nenalezen (změnil se nebo byl zrušen). Zkontrolovat tools/partb_manual.json / overrides.json.",
                                   text=(a if isinstance(a, str) else (a or {}).get("text", ""))))
     with open(os.path.join(outdir, "review.json"), "w", encoding="utf-8") as f:
