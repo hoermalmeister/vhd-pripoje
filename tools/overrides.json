@@ -19,6 +19,5 @@
   "starkoc:17:connecting_train": {"through_coaches": true, "relation": "Broumov – Hradec Králové", "note": "Přímé vozy – viz Prováděcí nařízení k SŽDC D7, část B."},
   "tabor:18:waiting_train": {"any_of": [{"all": true, "categories": ["Ex"], "except": [{"trains": [330]}]}, {"trains": [732]}]},
   "veseli-nad-luznici:37:connecting_train": {"all": true, "categories": ["R"], "relation": "Praha – České Velenice – (Wien)"},
-  "moravske-branice:30:connecting_train@2027": {"all": true, "from_directions": ["Brno"], "note": "V podkladu prázdné – doplněno podle sousedních řádků (přechod vozů od Brna)."},
   "olbramovice:30:connecting_train@2027": {"categories": ["Os"], "patterns": ["261xx"], "note": "Podle poznámky ***: když R ve směru Tábor nestihne čekací dobu, vytvořte mimořádně čekáním přípoj od Os 261xx."}
 }

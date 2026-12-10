@@ -305,6 +305,13 @@ def build_sheet(ws, year_hint=None):
         use = (lambda c: c.original) if row_cancelled else (lambda c: c.effective)
         rule["waiting_train"] = parse_selector(use(a), "waiting")
         rule["connecting_train"] = parse_selector(use(b), "connecting")
+        # prázdná buňka vlaku pod vyplněným řádkem téže sekce = platí totéž co v řádku nad (nesloučená buňka)
+        prev = section["rules"][-1] if section["rules"] else None
+        for k, c in (("waiting_train", a), ("connecting_train", b)):
+            if c.empty and prev is not None and prev[k].get("text"):
+                rule[k] = OrderedDict(prev[k])
+                rule[k]["inherited_from_row"] = prev["source_row"]
+                rule[k]["note"] = f"V podkladu prázdné – převzato z řádku {prev['source_row']} nad ním."
         wait = OrderedDict()
         for key, c in zip(DAY_KEYS, cells[2:5]):
             wait[key] = parse_wait(use(c), c.empty or (not row_cancelled and c.effective == ""))

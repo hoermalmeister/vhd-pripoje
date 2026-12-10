@@ -302,6 +302,8 @@ def parse_selector(text, column, _depth=0):
     if leftovers:
         sel["unparsed"] = "; ".join(leftovers)
     has_any = any(k in sel for k in ("trains", "ranges", "patterns", "all", "any_of"))
+    if not has_any and excepts and re.match(r"^\s*\(?\s*(?:vyjma|kromě)\b", raw, re.I):
+        sel["all"] = True; has_any = True                # „vyjma 1426“ = všechny vlaky kromě 1426
     if not has_any and sel.get("except_listed_below"):
         sel["all"] = True; has_any = True
     sel["parse"] = "full" if has_any and not leftovers and not sub_partial else ("partial" if has_any else "none")
@@ -379,7 +381,7 @@ PAIR_RE = re.compile(r"((?:Ex|R|Sp|Os)\s*\d+(?:\s*\+\s*(?:Ex|R|Sp|Os)?\s*\d+)?)(
 
 def _train_ref(s):
     out = []
-    for m in re.finditer(r"(?:(EC|IC|Ex|R|Sp|Os)\s*(\d{2,6})|(?<![\d/])(\d{3,6}))(?:/(\d{1,2}))?(?!\d)", s):
+    for m in re.finditer(r"(?:(EC|IC|EN|SC|RJ|rj|LE|Ex|R|Sp|Os)\s*(\d{2,6})|(?<![\d/])(\d{3,6}))(?:/(\d{1,2}))?(?!\d)", s):
         cat, num, suf = m.group(1), m.group(2) or m.group(3), m.group(4)
         out.append({"category": cat, "number": int(num)})
         if suf:
@@ -395,7 +397,7 @@ def _days(s):
     return [DAY_MARK[c] for c in s if c in DAY_MARK] or None
 
 
-TRAIN_TOK = r"(?:(?:EC|IC|Ex|R|Sp|Os)\s*\d{2,6}|\(?\d{3,6}\)?)(?:/\d{1,2})?"
+TRAIN_TOK = r"(?:(?:EC|IC|EN|SC|RJ|rj|LE|Ex|R|Sp|Os)\s*\d{2,6}|\(?\d{3,6}\)?)(?:/\d{1,2})?"
 TRAIN_GRP = r"(?:\(\s*\d{3,6}\s*\)\s*)?" + TRAIN_TOK + r"(?:\s*\([^)]*\))?(?:\s*\+\s*" + TRAIN_TOK + r"(?:\s*\([^)]*\))?)*"
 
 
@@ -434,6 +436,7 @@ def parse_pairs(body):
 
 
 def _parse_part_b_sentence(t):
+    t = re.sub(r"\bpřípojen\b", "přípojem", t)
     tl = t.lower()
     if re.fullmatch(r"(jinak |jiank )?platí základní pravidla dle článku 2\.?", tl):
         return {"type": "default_rules"}
@@ -455,7 +458,7 @@ def _parse_part_b_sentence(t):
                 "meaning": "Je-li plánovaný interval mezi příjezdem přípojného a odjezdem návazného vlaku kratší, nejde o přípoj."}
     # dvojice vlaků
     m = re.match(r"(Vlaky považované za přípoj|Přípojnými vlaky|Přípojné vlaky(?: opačného směru| stejného směru)?(?: s (?:mimořádnou )?přestupní dobou (\d+(?:,\d+)?) minut[auy]?)?(?: opačného směru)?)(?: jsou)?:?\s*(.*)$", t)
-    if m and re.search(r"\d{2,6}\s*(?:\([^)]*\))?\s+(?:a|na)\s+(?:(?:EC|IC|Ex|R|Sp|Os)\s*)?\(?\d{2,6}", m.group(3) or ""):
+    if m and re.search(r"\d{2,6}\s*(?:\([^)]*\))?\s+(?:a|na)\s+(?:(?:EC|IC|EN|SC|RJ|rj|LE|Ex|R|Sp|Os)\s*)?\(?\d{2,6}", m.group(3) or ""):
         head = m.group(1).lower()
         kind = "considered_connection"
         if "opačného" in head:
@@ -514,6 +517,21 @@ def _parse_part_b_sentence(t):
 
 def _parse_part_b_more(t):
     """Další formulace části B (pomůcka JŘ 2027)."""
+    if re.search(r"má přípoj od vlaku", t):
+        body = re.sub(r"^Přípojné vlaky(?: jsou)?:?\s*", "", t)
+        rules, ok = [], True
+        for seg in re.split(r"\s*;\s*", body.rstrip(".")):
+            m = re.fullmatch(r"(" + TRAIN_GRP + r") má přípoj od vlaku (" + TRAIN_GRP + r")(?:\s+v\s+([⚒†①-⑦](?:\s*(?:a|,)\s*[⚒†①-⑦])*))?", clean(seg))
+            if not m:
+                ok = False
+                break
+            r = {"type": "connection_rule", "effect": "connection", "waiting": {"trains": [x["number"] for x in _train_ref(m.group(1))]},
+                 "connecting": {"trains": [x["number"] for x in _train_ref(m.group(2))]}}
+            if m.group(3):
+                r["days"] = _days(m.group(3))
+            rules.append(r)
+        if ok and rules:
+            return rules[0] if len(rules) == 1 else {"type": "rule_set", "rules": rules}
     ops2 = r"((?:" + OP_RE + r")(?:(?:,\s*| a )(?:" + OP_RE + r"))*)"
     # „Vlaky ČD nejsou přípojem od vlaků ostatních dopravců / dopravce LE / RJ a LE.“ – totéž jako čl. 2f
     m = re.fullmatch(r"Vlaky (?:dopravce )?" + ops2 + r"(?: linky \S+(?: \(vlaky \d+xx\))?)? nejsou přípoj(?:em|né|nými) (?:od )?vlaků (?:ostatních dopravců|(?:dopravc[eů] )?" + ops2 + r")(?:,? vyjma vlaků dopravce (?:" + OP_RE + r") uvedených v části C)?\.?", t)

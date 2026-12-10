@@ -153,10 +153,6 @@
   "praha-hl-n:b:10@2027": "Vlaky ČD jsou přípojem od vlaků dopravce ARR, KŽC, RJ pouze linky R9 (1400 – 1438) a LE pouze linky Ex36 (350 – 363), nejsou přípojem vlaků ostatních dopravců.",
   "usti-nad-labem-hl-n:b:11@2027": "Vlaky považované za přípoj: R 600 a Os 6968, Os 6901 a 6873 (RJ), Os (28027) 5275 a Os 6925",
   "zelezna-ruda-alzbetin:b:9@2027": "Vlaky ČD jsou přípojem od přijíždějících pravidelných vlaků ze sousední infrastruktury DB.",
-  "moravske-branice:30:connecting_train@2027": {
-   "field": "connecting_train",
-   "text": ""
-  },
   "olbramovice:30:connecting_train@2027": {
    "field": "connecting_train",
    "text": "***"
